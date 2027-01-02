@@ -59,15 +59,14 @@ function mapSupaUser(u) {
 
 export async function supaRegisterUser({ username, email, full_name, password }) {
   try {
-    const { data } = await axios.post(
-      `${SUPABASE_URL}/auth/v1/signup`,
+    const cleanEmail = String(email || '').trim();
+    await axios.post(
+      `${SUPABASE_URL}/functions/v1/auth-register`,
       {
-        email: String(email || '').trim(),
+        email: cleanEmail,
         password,
-        data: {
-          username: String(username || '').trim(),
-          full_name: String(full_name || '').trim(),
-        },
+        username: String(username || '').trim(),
+        full_name: String(full_name || '').trim(),
       },
       {
         headers: {
@@ -76,18 +75,10 @@ export async function supaRegisterUser({ username, email, full_name, password })
         },
       }
     );
-    const access_token = data?.access_token || data?.session?.access_token || '';
-    const user = mapSupaUser(data?.user || data);
-    if (!user?.id) {
-      throw new Error('Registration did not return a user record.');
-    }
-    return {
-      access_token,
-      user,
-      confirmation_required: !access_token,
-    };
+    return await supaLoginUser({ identifier: cleanEmail, password });
   } catch (err) {
     const msg =
+      err?.response?.data?.error ||
       err?.response?.data?.msg ||
       err?.response?.data?.error_description ||
       err?.response?.data?.message ||
