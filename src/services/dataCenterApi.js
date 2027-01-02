@@ -7,6 +7,10 @@ import {
   supaFetchExplorerMicroorganisms,
   supaFetchExplorerOrganismDetail,
   supaFetchExplorerAmrOntology,
+  supaFetchBootstrapStatus,
+  supaRegisterUser,
+  supaLoginUser,
+  supaFetchMe,
 } from './supabaseClient';
 
 export const DC_API_BASE_URL = (
@@ -52,22 +56,48 @@ function cleanParams(params = {}) {
   );
 }
 
-// Auth
+// Auth with automatic Supabase Auth fallback
 export async function fetchBootstrapStatus() {
-  const { data } = await dcClient.get('/api/v1/auth/bootstrap-status');
-  return data;
+  try {
+    const { data } = await dcClient.get('/api/v1/auth/bootstrap-status');
+    if (data && typeof data.first_user_becomes_admin === 'boolean') return data;
+  } catch {
+    // Fallback to Supabase Auth
+  }
+  return supaFetchBootstrapStatus();
 }
 export async function registerUser(payload) {
-  const { data } = await dcClient.post('/api/v1/auth/register', payload);
-  return data;
+  try {
+    const { data } = await dcClient.post('/api/v1/auth/register', payload);
+    if (data?.user) return data;
+  } catch (err) {
+    if (err?.response?.status && err.response.status < 500 && err.response.status !== 404) {
+      throw err;
+    }
+  }
+  return supaRegisterUser(payload);
 }
 export async function loginUser(payload) {
-  const { data } = await dcClient.post('/api/v1/auth/login', payload);
-  return data;
+  try {
+    const { data } = await dcClient.post('/api/v1/auth/login', payload);
+    if (data?.access_token) return data;
+  } catch (err) {
+    if (err?.response?.status && err.response.status < 500 && err.response.status !== 404) {
+      throw err;
+    }
+  }
+  return supaLoginUser(payload);
 }
 export async function fetchMe() {
-  const { data } = await dcClient.get('/api/v1/auth/me');
-  return data;
+  try {
+    const { data } = await dcClient.get('/api/v1/auth/me');
+    if (data?.user) return data;
+  } catch {
+    // Fallback to Supabase Auth
+  }
+  const token = getStoredToken();
+  if (!token) throw new Error('Not signed in');
+  return supaFetchMe(token);
 }
 
 // Data Center (Admin + stats) with automatic Supabase fallback

@@ -40,6 +40,103 @@ export async function supaSelect(table, params = {}, { count = false, rangeStart
   return { rows: Array.isArray(res.data) ? res.data : [], total };
 }
 
+export async function supaFetchBootstrapStatus() {
+  return { first_user_becomes_admin: false, registration_open: true };
+}
+
+function mapSupaUser(u) {
+  if (!u) return null;
+  const meta = u.user_metadata || {};
+  const appMeta = u.app_metadata || {};
+  return {
+    id: u.id,
+    email: u.email || '',
+    username: meta.username || (u.email ? u.email.split('@')[0] : 'researcher'),
+    full_name: meta.full_name || '',
+    role: appMeta.role === 'admin' ? 'admin' : 'researcher',
+  };
+}
+
+export async function supaRegisterUser({ username, email, full_name, password }) {
+  try {
+    const { data } = await axios.post(
+      `${SUPABASE_URL}/auth/v1/signup`,
+      {
+        email: String(email || '').trim(),
+        password,
+        data: {
+          username: String(username || '').trim(),
+          full_name: String(full_name || '').trim(),
+        },
+      },
+      {
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+    const access_token = data?.access_token || data?.session?.access_token || '';
+    const user = mapSupaUser(data?.user || data);
+    if (!user?.id) {
+      throw new Error('Registration did not return a user record.');
+    }
+    return {
+      access_token,
+      user,
+      confirmation_required: !access_token,
+    };
+  } catch (err) {
+    const msg =
+      err?.response?.data?.msg ||
+      err?.response?.data?.error_description ||
+      err?.response?.data?.message ||
+      err.message ||
+      'Registration failed.';
+    throw new Error(msg);
+  }
+}
+
+export async function supaLoginUser({ identifier, password }) {
+  const raw = String(identifier || '').trim();
+  if (!raw.includes('@')) {
+    throw new Error('Please sign in with your registered email address.');
+  }
+  try {
+    const { data } = await axios.post(
+      `${SUPABASE_URL}/auth/v1/token?grant_type=password`,
+      { email: raw, password },
+      {
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+    return {
+      access_token: data.access_token,
+      user: mapSupaUser(data.user),
+    };
+  } catch (err) {
+    const msg =
+      err?.response?.data?.error_description ||
+      err?.response?.data?.msg ||
+      err.message ||
+      'Invalid email or password.';
+    throw new Error(msg);
+  }
+}
+
+export async function supaFetchMe(token) {
+  const { data } = await axios.get(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  return { user: mapSupaUser(data) };
+}
+
 export async function supaFetchDataCenterStats() {
   return supaRpc('get_datacenter_stats');
 }

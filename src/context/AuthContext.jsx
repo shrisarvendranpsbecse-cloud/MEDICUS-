@@ -44,6 +44,9 @@ export function AuthProvider({ children }) {
 
   const register = async (payload) => {
     const res = await registerUser(payload);
+    if (res.confirmation_required || !res.access_token) {
+      return { ...res.user, confirmation_required: true };
+    }
     setStoredToken(res.access_token);
     setUser(res.user);
     return res.user;

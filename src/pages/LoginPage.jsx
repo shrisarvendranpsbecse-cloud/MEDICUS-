@@ -27,6 +27,7 @@ export default function LoginPage() {
   const [form, setForm] = useState({ identifier: '', username: '', email: '', full_name: '', password: '' });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     fetchBootstrapStatus()
@@ -41,6 +42,7 @@ export default function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     setSubmitting(true);
     try {
       if (mode === 'login') {
@@ -53,7 +55,13 @@ export default function LoginPage() {
           full_name: form.full_name,
           password: form.password,
         });
-        navigate(u.role === 'admin' ? '/data-center' : '/explorer');
+        if (u?.confirmation_required) {
+          setNotice('Account created! Please check your email to confirm your account, then sign in.');
+          setMode('login');
+          setForm((prev) => ({ ...prev, identifier: form.email, password: '' }));
+        } else {
+          navigate(u.role === 'admin' ? '/data-center' : '/explorer');
+        }
       }
     } catch (err) {
       setError(err.response?.data?.detail || err.message || 'Authentication failed.');
@@ -172,6 +180,13 @@ export default function LoginPage() {
               <UserPlus className="h-3.5 w-3.5" /> Register
             </button>
           </div>
+
+          {notice && (
+            <div className="animate-fade-in mt-4 flex items-start gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5 text-xs text-teal-900">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" />
+              <span>{notice}</span>
+            </div>
+          )}
 
           {error && (
             <div className="animate-fade-in mt-4 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900">
