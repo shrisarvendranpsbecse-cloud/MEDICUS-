@@ -9,6 +9,7 @@ import {
   supaFetchRealAstRecords,
   supaFetchRealDatasetSummary,
   supaGenerateLiveReport,
+  supaFetchLiveAstComparison,
 } from './supabaseClient';
 
 export const REAL_API_BASE_URL = (
@@ -84,10 +85,15 @@ export async function fetchLiveAntibiotics(filters = {}) {
 }
 
 export async function fetchLiveAstComparison(filters = {}) {
-  const { data } = await client.get('/api/v1/ast/compare', {
-    params: cleanParams(filters),
-  });
-  return data;
+  try {
+    const { data } = await client.get('/api/v1/ast/compare', {
+      params: cleanParams(filters),
+    });
+    if (data?.rows?.length > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchLiveAstComparison(filters);
 }
 
 export async function fetchLiveAmrAnalytics(filters = {}) {

@@ -328,11 +328,13 @@ export async function supaFetchCdcMic(organismGroup = 'all') {
 }
 
 async function fetchAllAstSample() {
-  const pages = await Promise.all([
-    supaSelect('ast_records', { select: 'microorganism,antibiotic_name,antibiotic_class,susceptibility_result,country,collection_year,AST_testing_method,interpretation_standard,MIC_value', limit: 1000 }, { rangeStart: 0, rangeEnd: 999 }),
-    supaSelect('ast_records', { select: 'microorganism,antibiotic_name,antibiotic_class,susceptibility_result,country,collection_year,AST_testing_method,interpretation_standard,MIC_value', limit: 1000 }, { rangeStart: 1000, rangeEnd: 1999 }),
-    supaSelect('ast_records', { select: 'microorganism,antibiotic_name,antibiotic_class,susceptibility_result,country,collection_year,AST_testing_method,interpretation_standard,MIC_value', limit: 1000 }, { rangeStart: 2000, rangeEnd: 2999 }),
-  ]);
+  const cols = 'microorganism,antibiotic_name,antibiotic_class,susceptibility_result,country,collection_year,AST_testing_method,interpretation_standard,MIC_value';
+  const totalPages = 13;
+  const pages = await Promise.all(
+    Array.from({ length: totalPages }, (_, idx) =>
+      supaSelect('ast_records', { select: cols, limit: 1000 }, { rangeStart: idx * 1000, rangeEnd: idx * 1000 + 999 })
+    )
+  );
   return pages.flatMap((p) => p.rows);
 }
 
@@ -583,11 +585,22 @@ export async function supaFetchRealAstRecords(filters = {}) {
   if (filters.antibiotic && filters.antibiotic !== 'all') params.antibiotic_name = `eq.${filters.antibiotic}`;
   if (filters.organism && filters.organism !== 'all') params.microorganism = `eq.${filters.organism}`;
   if (filters.country && filters.country !== 'all') params.country = `eq.${filters.country}`;
-  const { rows, total } = await supaSelect('ast_records', params, { count: true });
-  const records_with_mic = rows.filter((r) => r.MIC_value && String(r.MIC_value).trim() !== '').length;
+  if (filters.standard && filters.standard !== 'all') params.interpretation_standard = `eq.${filters.standard}`;
+  const [{ rows, total }, allRows] = await Promise.all([
+    supaSelect('ast_records', params, { count: true }),
+    fetchAllAstSample(),
+  ]);
+  const matching = allRows.filter((r) => {
+    if (filters.antibiotic && filters.antibiotic !== 'all' && r.antibiotic_name !== filters.antibiotic) return false;
+    if (filters.organism && filters.organism !== 'all' && r.microorganism !== filters.organism) return false;
+    if (filters.country && filters.country !== 'all' && r.country !== filters.country) return false;
+    if (filters.standard && filters.standard !== 'all' && r.interpretation_standard !== filters.standard) return false;
+    return true;
+  });
+  const records_with_mic = matching.filter((r) => r.MIC_value && String(r.MIC_value).trim() !== '').length;
   const dist = { Susceptible: 0, Intermediate: 0, Resistant: 0 };
   const byYr = {};
-  rows.forEach((r) => {
+  matching.forEach((r) => {
     if (dist[r.susceptibility_result] !== undefined) dist[r.susceptibility_result] += 1;
     const yr = r.collection_year;
     if (yr) {
@@ -600,14 +613,92 @@ export async function supaFetchRealAstRecords(filters = {}) {
   });
   const trends = Object.values(byYr)
     .sort((a, b) => String(a.year).localeCompare(String(b.year)))
-    .map((y) => ({
-      year: y.year,
-      total: y.total,
-      s_pct: Number(((y.s / Math.max(1, y.total)) * 100).toFixed(1)),
-      i_pct: Number(((y.i / Math.max(1, y.total)) * 100).toFixed(1)),
-      r_pct: Number(((y.r / Math.max(1, y.total)) * 100).toFixed(1)),
-    }));
-  return { total: total ?? rows.length, records_with_mic, distribution: dist, trends, records: rows };
+    .map((y) => {
+      const s_pct = Number(((y.s / Math.max(1, y.total)) * 100).toFixed(1));
+      const i_pct = Number(((y.i / Math.max(1, y.total)) * 100).toFixed(1));
+      const r_pct = Number(((y.r / Math.max(1, y.total)) * 100).toFixed(1));
+      return {
+        year: y.year,
+        total: y.total,
+        s_pct,
+        i_pct,
+        r_pct,
+        susceptible_pct: s_pct,
+        intermediate_pct: i_pct,
+        resistant_pct: r_pct,
+      };
+    });
+  return { total: total ?? matching.length, records_with_mic, distribution: dist, trends, records: rows };
+}
+
+export async function supaFetchLiveAstComparison(filters = {}) {
+  const [allRows, stats] = await Promise.all([fetchAllAstSample(), supaFetchDataCenterStats()]);
+  const abFilter = filters.antibiotics
+    ? String(filters.antibiotics).split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+  const filtered = allRows.filter((r) => {
+    if (filters.organism && filters.organism !== 'all' && r.microorganism !== filters.organism) return false;
+    if (abFilter.length > 0 && !abFilter.includes(r.antibiotic_name)) return false;
+    if (filters.country && filters.country !== 'all' && r.country !== filters.country) return false;
+    if (filters.standard && filters.standard !== 'all' && r.interpretation_standard !== filters.standard) return false;
+    if (filters.method && filters.method !== 'all' && r.AST_testing_method !== filters.method) return false;
+    if (filters.date_from && r.collection_year && String(r.collection_year) < String(filters.date_from)) return false;
+    if (filters.date_to && r.collection_year && String(r.collection_year) > String(filters.date_to)) return false;
+    return true;
+  });
+
+  const groups = {};
+  filtered.forEach((r) => {
+    const ab = r.antibiotic_name || 'Unknown';
+    const std = r.interpretation_standard || 'Not reported';
+    const mtd = r.AST_testing_method || 'Not reported';
+    const key = `${ab}|||${std}|||${mtd}`;
+    if (!groups[key]) {
+      groups[key] = {
+        antibiotic_name: ab,
+        antibiotic_class: r.antibiotic_class || 'Other',
+        standard: std,
+        method: mtd,
+        s: 0,
+        i: 0,
+        r: 0,
+        na: 0,
+        mic_count: 0,
+      };
+    }
+    if (r.susceptibility_result === 'Susceptible') groups[key].s += 1;
+    else if (r.susceptibility_result === 'Intermediate') groups[key].i += 1;
+    else if (r.susceptibility_result === 'Resistant') groups[key].r += 1;
+    else groups[key].na += 1;
+    if (r.MIC_value && String(r.MIC_value).trim() !== '') groups[key].mic_count += 1;
+  });
+
+  const rows = Object.values(groups)
+    .map((g) => {
+      const valid = g.s + g.i + g.r;
+      const denom = Math.max(1, valid);
+      return {
+        antibiotic_name: g.antibiotic_name,
+        antibiotic_class: g.antibiotic_class,
+        standard: g.standard,
+        method: g.method,
+        valid_sir_count: valid,
+        s_pct: valid > 0 ? Number(((g.s / denom) * 100).toFixed(1)) : 0,
+        i_pct: valid > 0 ? Number(((g.i / denom) * 100).toFixed(1)) : 0,
+        r_pct: valid > 0 ? Number(((g.r / denom) * 100).toFixed(1)) : 0,
+        not_available: g.na,
+        mic_count: g.mic_count,
+      };
+    })
+    .filter((r) => r.valid_sir_count > 0)
+    .sort((a, b) => b.valid_sir_count - a.valid_sir_count);
+
+  return {
+    last_updated: stats?.generated_at || new Date().toISOString(),
+    organism: filters.organism || 'All',
+    total_matching_rows: filtered.length,
+    rows,
+  };
 }
 
 export async function supaFetchRealDatasetSummary() {
