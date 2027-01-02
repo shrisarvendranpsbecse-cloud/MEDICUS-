@@ -54,7 +54,8 @@ export async function supaFetchDataCenterSources() {
         : s.connection_status === 'restricted_manual_only'
           ? 'manual_portal_required'
           : 'open_public_access',
-      imported_records: s.imported_records ?? 0,
+      imported_records_count: s.imported_records_count ?? 0,
+      failed_records_count: s.failed_records_count ?? 0,
     })),
   };
 }

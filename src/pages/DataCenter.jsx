@@ -600,10 +600,10 @@ export default function DataCenter() {
                       {s.auth_env_vars && <p className="mt-1 font-mono-data text-[10px] text-slate-400">{s.auth_env_vars}</p>}
                     </td>
                     <td className="px-4 py-3 text-right font-mono-data font-bold text-[#0F2942]">
-                      {s.imported_records_count.toLocaleString()}
+                      {(s.imported_records_count || 0).toLocaleString()}
                     </td>
                     <td className="px-4 py-3 text-right font-mono-data text-rose-700">
-                      {s.failed_records_count.toLocaleString()}
+                      {(s.failed_records_count || 0).toLocaleString()}
                     </td>
                     <td className="px-4 py-3">
                       {isAdmin ? (
