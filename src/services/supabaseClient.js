@@ -682,7 +682,9 @@ export async function supaFetchLiveAstComparison(filters = {}) {
         antibiotic_class: g.antibiotic_class,
         standard: g.standard,
         method: g.method,
+        total: valid + g.na,
         valid_sir_count: valid,
+        na: g.na,
         s_pct: valid > 0 ? Number(((g.s / denom) * 100).toFixed(1)) : 0,
         i_pct: valid > 0 ? Number(((g.i / denom) * 100).toFixed(1)) : 0,
         r_pct: valid > 0 ? Number(((g.r / denom) * 100).toFixed(1)) : 0,
@@ -693,10 +695,21 @@ export async function supaFetchLiveAstComparison(filters = {}) {
     .filter((r) => r.valid_sir_count > 0)
     .sort((a, b) => b.valid_sir_count - a.valid_sir_count);
 
+  const standards_present = Array.from(new Set(rows.map((r) => r.standard).filter((x) => x && x !== 'Not reported')));
+  const methods_present = Array.from(new Set(rows.map((r) => r.method).filter((x) => x && x !== 'Not reported')));
+  const mixed = standards_present.length > 1 || methods_present.length > 1;
+
   return {
     last_updated: stats?.generated_at || new Date().toISOString(),
     organism: filters.organism || 'All',
     total_matching_rows: filtered.length,
+    standards_present,
+    methods_present,
+    mixed_standards_or_methods: mixed,
+    compatibility_note: mixed
+      ? 'Multiple testing standards or methods present — filter by Standard/Method before pooling results.'
+      : 'Observations share a compatible laboratory standard/method.',
+    mic_samples: filtered.filter((r) => r.MIC_value && String(r.MIC_value).trim() !== '').slice(0, 20),
     rows,
   };
 }
