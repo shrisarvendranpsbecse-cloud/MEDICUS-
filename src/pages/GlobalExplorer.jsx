@@ -22,6 +22,7 @@ import { getOrganismIcon } from '../components/ScientificIcons';
 import PageHeader from '../components/PageHeader';
 import StatusBadge from '../components/StatusBadge';
 import AnimatedContent from '../components/reactbits/AnimatedContent';
+import { FlatIconExplorer, FlatIconGenome } from '../components/FlatIcons';
 
 const GROUPS = ['all', 'Bacteria', 'Virus', 'Fungus', 'Yeast', 'Archaea', 'Parasite', 'Protozoa', 'Other'];
 
@@ -128,16 +129,16 @@ export default function GlobalExplorer() {
         <button
           type="button"
           onClick={() => setShowOntology(false)}
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold ${!showOntology ? 'bg-[#0F2942] text-white' : 'border border-slate-200 bg-white text-slate-600'}`}
+          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${!showOntology ? 'bg-[#0F2942] text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-600 hover:border-teal-400'}`}
         >
-          <Globe className="h-4 w-4" /> Canonical Microorganisms ({result.total.toLocaleString()})
+          <FlatIconExplorer size={20} /> Canonical Microorganisms ({result.total.toLocaleString()})
         </button>
         <button
           type="button"
           onClick={() => setShowOntology(true)}
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold ${showOntology ? 'bg-[#0F2942] text-white' : 'border border-slate-200 bg-white text-slate-600'}`}
+          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${showOntology ? 'bg-[#0F2942] text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-600 hover:border-teal-400'}`}
         >
-          <Dna className="h-4 w-4" /> AMR Gene Ontology (CARD / AMRFinderPlus)
+          <FlatIconGenome size={20} /> AMR Gene Ontology (CARD / AMRFinderPlus)
         </button>
       </div>
 
