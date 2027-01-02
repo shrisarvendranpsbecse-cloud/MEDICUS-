@@ -354,6 +354,7 @@ export async function supaFetchLiveAmrAnalytics(filters = {}) {
   const byYear = {};
   const byOrg = {};
   const byAb = {};
+  const byCtry = {};
   const byCountry = { India: { s: 0, i: 0, r: 0, total: 0 }, International: { s: 0, i: 0, r: 0, total: 0 } };
   const byClass = {};
 
@@ -382,6 +383,13 @@ export async function supaFetchLiveAmrAnalytics(filters = {}) {
     if (res === 'Susceptible') byAb[ab].s += 1;
     else if (res === 'Intermediate') byAb[ab].i += 1;
     else byAb[ab].r += 1;
+
+    const ctry = r.country || 'Not specified';
+    if (!byCtry[ctry]) byCtry[ctry] = { country: ctry, name: ctry, s: 0, i: 0, r: 0, total: 0 };
+    byCtry[ctry].total += 1;
+    if (res === 'Susceptible') byCtry[ctry].s += 1;
+    else if (res === 'Intermediate') byCtry[ctry].i += 1;
+    else byCtry[ctry].r += 1;
 
     const bucket = r.country === 'India' ? 'India' : 'International';
     byCountry[bucket].total += 1;
@@ -449,6 +457,17 @@ export async function supaFetchLiveAmrAnalytics(filters = {}) {
     .slice(0, 10)
     .map(([gene_family, count]) => ({ gene_family, name: gene_family, count }));
 
+  const country_resistance = Object.values(byCtry)
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 12)
+    .map((c) => ({
+      country: c.country,
+      name: c.country,
+      total: c.total,
+      r_pct: Number(((c.r / Math.max(1, c.total)) * 100).toFixed(1)),
+      s_pct: Number(((c.s / Math.max(1, c.total)) * 100).toFixed(1)),
+    }));
+
   return {
     last_updated: stats?.generated_at || new Date().toISOString(),
     total_ast_records: stats?.legacy_ast_records || filtered.length,
@@ -456,6 +475,7 @@ export async function supaFetchLiveAmrAnalytics(filters = {}) {
     organism_distribution: organism_resistance,
     organism_resistance,
     antibiotic_resistance,
+    country_resistance,
     card_gene_families,
     who_glass_india: whoRes.rows || [],
     india_vs_international: [
@@ -507,6 +527,8 @@ export async function supaFetchLiveAntibiotics(filters = {}) {
         intermediate: 0,
         resistant: 0,
         organismsMap: {},
+        standardsSet: new Set(),
+        methodsSet: new Set(),
       };
     }
     byAb[name].total_records += 1;
@@ -516,6 +538,8 @@ export async function supaFetchLiveAntibiotics(filters = {}) {
     if (r.microorganism) {
       byAb[name].organismsMap[r.microorganism] = (byAb[name].organismsMap[r.microorganism] || 0) + 1;
     }
+    if (r.interpretation_standard) byAb[name].standardsSet.add(r.interpretation_standard);
+    if (r.AST_testing_method) byAb[name].methodsSet.add(r.AST_testing_method);
   });
   const antibiotics = Object.values(byAb)
     .sort((a, b) => b.total_records - a.total_records)
@@ -524,9 +548,11 @@ export async function supaFetchLiveAntibiotics(filters = {}) {
       const organisms_tested = Object.entries(a.organismsMap)
         .sort((x, y) => y[1] - x[1])
         .map(([microorganism, count]) => ({ microorganism, count }));
-      const { organismsMap, ...rest } = a;
+      const { organismsMap, standardsSet, methodsSet, ...rest } = a;
       return {
         ...rest,
+        standards: Array.from(standardsSet),
+        methods: Array.from(methodsSet),
         unique_isolates: a.total_records,
         organisms_tested,
         susceptible_pct: Number(((a.susceptible / valid) * 100).toFixed(1)),
@@ -550,7 +576,8 @@ export async function supaFetchRealAstRecords(filters = {}) {
   if (filters.organism && filters.organism !== 'all') params.microorganism = `eq.${filters.organism}`;
   if (filters.country && filters.country !== 'all') params.country = `eq.${filters.country}`;
   const { rows, total } = await supaSelect('ast_records', params, { count: true });
-  return { total: total ?? rows.length, records: rows };
+  const records_with_mic = rows.filter((r) => r.MIC_value && String(r.MIC_value).trim() !== '').length;
+  return { total: total ?? rows.length, records_with_mic, records: rows };
 }
 
 export async function supaFetchRealDatasetSummary() {
@@ -559,8 +586,19 @@ export async function supaFetchRealDatasetSummary() {
   const abs = Array.from(new Set(rows.map((r) => r.antibiotic_name).filter(Boolean))).sort();
   const countries = Array.from(new Set(rows.map((r) => r.country).filter(Boolean))).sort();
   const standards = Array.from(new Set(rows.map((r) => r.interpretation_standard).filter(Boolean))).sort();
+  const indiaCount = rows.filter((r) => r.country === 'India').length;
+  const micCount = rows.filter((r) => r.MIC_value && String(r.MIC_value).trim() !== '').length;
   return {
     last_updated: stats?.generated_at || new Date().toISOString(),
+    validation: {
+      total_real_ast_observations: stats?.legacy_ast_records || rows.length,
+      indian_observations: indiaCount,
+      international_observations: Math.max(0, (stats?.legacy_ast_records || rows.length) - indiaCount),
+      records_with_mic_values: micCount,
+      card_gene_entries: stats?.legacy_card_genes || 0,
+      who_glass_country_year_rows: stats?.legacy_who_glass || 0,
+      cdc_reference_mic_rows: stats?.legacy_cdc_mic || 0,
+    },
     filter_options: {
       microorganisms: orgs,
       microorganisms_with_ast: orgs,
@@ -582,11 +620,12 @@ export async function supaGenerateLiveReport(filters = {}) {
     if (filters.standard && filters.standard !== 'all' && r.interpretation_standard !== filters.standard) return false;
     return true;
   });
-  let s = 0; let i = 0; let r = 0;
+  let s = 0; let i = 0; let r = 0; let withMic = 0;
   filtered.forEach((row) => {
     if (row.susceptibility_result === 'Susceptible') s += 1;
     else if (row.susceptibility_result === 'Intermediate') i += 1;
     else if (row.susceptibility_result === 'Resistant') r += 1;
+    if (row.MIC_value && String(row.MIC_value).trim() !== '') withMic += 1;
   });
   const valid = Math.max(1, s + i + r);
   return {
@@ -595,6 +634,7 @@ export async function supaGenerateLiveReport(filters = {}) {
     standards_included: Array.from(new Set(filtered.map((x) => x.interpretation_standard).filter(Boolean))),
     filters,
     total_observations: filtered.length,
+    records_with_mic: withMic,
     summary: {
       susceptible: s,
       intermediate: i,
