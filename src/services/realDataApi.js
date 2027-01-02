@@ -4,6 +4,8 @@ import {
   supaFetchCardGenes,
   supaFetchWhoGlass,
   supaFetchCdcMic,
+  supaFetchLiveAmrAnalytics,
+  supaFetchLiveAntibiotics,
 } from './supabaseClient';
 
 export const REAL_API_BASE_URL = (
@@ -62,10 +64,15 @@ export async function fetchLiveMicroorganismProfile(idOrSlug) {
 }
 
 export async function fetchLiveAntibiotics(filters = {}) {
-  const { data } = await client.get('/api/v1/antibiotics', {
-    params: cleanParams(filters),
-  });
-  return data;
+  try {
+    const { data } = await client.get('/api/v1/antibiotics', {
+      params: cleanParams(filters),
+    });
+    if (data?.antibiotics?.length > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchLiveAntibiotics(filters);
 }
 
 export async function fetchLiveAstComparison(filters = {}) {
@@ -76,10 +83,15 @@ export async function fetchLiveAstComparison(filters = {}) {
 }
 
 export async function fetchLiveAmrAnalytics(filters = {}) {
-  const { data } = await client.get('/api/v1/amr/analytics', {
-    params: cleanParams(filters),
-  });
-  return data;
+  try {
+    const { data } = await client.get('/api/v1/amr/analytics', {
+      params: cleanParams(filters),
+    });
+    if (data && Number(data.total_ast_records) > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchLiveAmrAnalytics(filters);
 }
 
 export async function generateLiveReport(filters = {}) {
