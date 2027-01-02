@@ -8,13 +8,36 @@ Architecture:
     -> Unified REST API serving all 6 website modules + ML + Reports
 """
 
+import gzip
 import json
+import os
+import shutil
 import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+
+def _load_root_dotenv() -> None:
+    """Load key=value pairs from project-root .env without overriding OS env vars."""
+    env_path = Path(__file__).resolve().parents[1] / ".env"
+    if not env_path.is_file():
+        return
+    for raw in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        key = k.strip()
+        val = v.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = val
+
+
+_load_root_dotenv()
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -54,6 +77,7 @@ app.add_middleware(
         "http://localhost:4173",
         "http://127.0.0.1:4173",
     ],
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -218,8 +242,35 @@ def build_sqlite_db():
     print(f"[DB] Indexed {len(df)} real AST records into {DB_PATH.name}")
 
 
+def _bootstrap_seed_db_if_empty() -> None:
+    """Restore pre-populated SQLite snapshot when deployed without a persistent .db file."""
+    seed_gz = Path(__file__).resolve().parent / "seed_db.sqlite.gz"
+    if not seed_gz.is_file():
+        return
+    needs_seed = not DB_PATH.exists() or DB_PATH.stat().st_size == 0
+    if not needs_seed:
+        try:
+            conn = sqlite3.connect(DB_PATH)
+            has_tbl = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='microorganisms'"
+            ).fetchone()
+            cnt = conn.execute("SELECT COUNT(*) FROM microorganisms").fetchone()[0] if has_tbl else 0
+            conn.close()
+            needs_seed = cnt == 0
+        except Exception:
+            needs_seed = True
+    if not needs_seed:
+        return
+    tmp_path = DB_PATH.with_suffix(".db.tmp")
+    with gzip.open(seed_gz, "rb") as src, open(tmp_path, "wb") as dst:
+        shutil.copyfileobj(src, dst)
+    os.replace(tmp_path, DB_PATH)
+    print(f"[DB] Bootstrapped full database from {seed_gz.name}")
+
+
 @app.on_event("startup")
 def on_startup():
+    _bootstrap_seed_db_if_empty()
     load_artifacts()
     build_sqlite_db()
     # Apply non-destructive migrations for Global Microorganism Data Center & Auth
@@ -484,6 +535,11 @@ def list_microorganisms(
                 gd["reference_count"] = ref_counts.get(mid, 0)
                 gd["char_gram"] = char_grams.get(mid)
                 gd["global_sources"] = ref_sources.get(mid)
+                gd["taxonomy_ranks_filled"] = sum(
+                    1
+                    for k in ("domain", "kingdom", "phylum", "class_name", "order_name", "family", "genus", "species")
+                    if gd.get(k) and str(gd.get(k)).strip()
+                )
                 global_rows.append(gd)
                 global_by_norm[str(gd["scientific_name"]).strip().lower()] = gd
 
@@ -525,6 +581,15 @@ def list_microorganisms(
                 "synonym_count": ginfo["synonym_count"] if ginfo else 0,
                 "external_id_count": ginfo["external_id_count"] if ginfo else 0,
                 "reference_count": ginfo["reference_count"] if ginfo else 0,
+                "taxonomy_ranks_filled": (
+                    ginfo["taxonomy_ranks_filled"]
+                    if ginfo
+                    else sum(
+                        1
+                        for k in ("domain", "kingdom", "phylum", "class", "order", "family", "genus", "species")
+                        if meta.get("taxonomy", {}).get(k)
+                    )
+                ),
                 "susceptible": r["susceptible"],
                 "intermediate": r["intermediate"],
                 "resistant": r["resistant"],
@@ -597,6 +662,7 @@ def list_microorganisms(
                 "synonym_count": ginfo["synonym_count"],
                 "external_id_count": ginfo["external_id_count"],
                 "reference_count": ginfo["reference_count"],
+                "taxonomy_ranks_filled": ginfo["taxonomy_ranks_filled"],
                 "susceptible": ginfo["pheno_sir"]["s"] if ginfo.get("pheno_sir") else 0,
                 "intermediate": ginfo["pheno_sir"]["i"] if ginfo.get("pheno_sir") else 0,
                 "resistant": ginfo["pheno_sir"]["r"] if ginfo.get("pheno_sir") else 0,

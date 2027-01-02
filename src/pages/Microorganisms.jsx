@@ -9,6 +9,7 @@ import LiveDataBar from '../components/LiveDataBar';
 import SearchBar from '../components/SearchBar';
 import StatusBadge from '../components/StatusBadge';
 import SusceptibilityBar from '../components/SusceptibilityBar';
+import MetadataCoverageBar from '../components/MetadataCoverageBar';
 import DataTable from '../components/DataTable';
 import SpotlightCard from '../components/reactbits/SpotlightCard';
 
@@ -136,6 +137,40 @@ export default function Microorganisms() {
           {(org.genome_count || 0).toLocaleString()}
         </span>
       ),
+    },
+    {
+      key: 'taxonomy_ranks_filled',
+      label: 'AST / Data Bar',
+      sortable: true,
+      render: (org) =>
+        org.has_ast_data || (org.has_phenotypic_amr && org.susceptible + org.intermediate + org.resistant > 0) ? (
+          <div className="w-36">
+            <SusceptibilityBar
+              s={org.susceptible_pct}
+              i={org.intermediate_pct}
+              r={org.resistant_pct}
+              heightClass="h-2"
+            />
+            <p className="mt-1 font-mono-data text-[10px] text-slate-500">
+              S {org.susceptible_pct}% · R {org.resistant_pct}%
+            </p>
+          </div>
+        ) : (
+          <div className="w-36">
+            <MetadataCoverageBar
+              ranksFilled={org.taxonomy_ranks_filled}
+              synonymCount={org.synonym_count}
+              externalIdCount={org.external_id_count}
+              strainCount={org.strain_count}
+              genomeCount={org.genome_count}
+              referenceCount={org.reference_count}
+              heightClass="h-2"
+            />
+            <p className="mt-1 font-mono-data text-[10px] text-slate-500">
+              {org.taxonomy_ranks_filled || 0}/8 ranks · {(org.external_id_count || 0) + (org.synonym_count || 0)} IDs
+            </p>
+          </div>
+        ),
     },
     {
       key: 'sources',
@@ -491,9 +526,24 @@ export default function Microorganisms() {
                           />
                         </>
                       ) : (
-                        <p className="text-[11px] leading-snug text-slate-500">
-                          Source-reported taxonomy / metadata. No isolate-level lab AST rows imported yet.
-                        </p>
+                        <>
+                          <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-500">
+                            <span>Taxonomy &amp; Provenance Coverage</span>
+                            <span>{org.taxonomy_ranks_filled || 0}/8 ranks</span>
+                          </div>
+                          <MetadataCoverageBar
+                            ranksFilled={org.taxonomy_ranks_filled}
+                            synonymCount={org.synonym_count}
+                            externalIdCount={org.external_id_count}
+                            strainCount={org.strain_count}
+                            genomeCount={org.genome_count}
+                            referenceCount={org.reference_count}
+                            showLabels
+                          />
+                          <p className="mt-1.5 text-[10px] leading-snug text-slate-400">
+                            Source-reported taxonomy / metadata · No isolate-level lab AST rows imported yet.
+                          </p>
+                        </>
                       )}
                       {org.global_sources?.length > 0 && (
                         <div className="mt-2.5 flex flex-wrap gap-1">
@@ -526,7 +576,15 @@ export default function Microorganisms() {
               <strong>{(page - 1) * PAGE_SIZE + 1}</strong>–<strong>{Math.min(page * PAGE_SIZE, organisms.length)}</strong> of{' '}
               <strong>{organisms.length.toLocaleString()}</strong> microorganisms
             </span>
-            <div className="inline-flex gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => { setPage(1); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-[#0F2942] hover:border-teal-400 disabled:opacity-40"
+              >
+                First
+              </button>
               <button
                 type="button"
                 disabled={page <= 1}
@@ -535,6 +593,21 @@ export default function Microorganisms() {
               >
                 ← Prev
               </button>
+              <div className="inline-flex items-center gap-1 px-1">
+                <span>Go to</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  value={page}
+                  aria-label="Jump to page number"
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (val >= 1 && val <= totalPages) setPage(val);
+                  }}
+                  className="w-16 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-center font-mono-data text-xs font-semibold text-[#0F2942] focus:border-teal-500 focus:bg-white focus:outline-none"
+                />
+              </div>
               <button
                 type="button"
                 disabled={page >= totalPages}
@@ -542,6 +615,14 @@ export default function Microorganisms() {
                 className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-[#0F2942] hover:border-teal-400 disabled:opacity-40"
               >
                 Next →
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => { setPage(totalPages); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-[#0F2942] hover:border-teal-400 disabled:opacity-40"
+              >
+                Last
               </button>
             </div>
           </div>
