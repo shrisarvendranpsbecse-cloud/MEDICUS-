@@ -470,6 +470,22 @@ export async function supaFetchLiveAmrAnalytics(filters = {}) {
       s_pct: Number(((c.s / Math.max(1, c.total)) * 100).toFixed(1)),
     }));
 
+  const whoByYear = {};
+  (whoRes.rows || []).forEach((w) => {
+    const yr = String(w.year || '').trim();
+    const val = Number(w.resistance_percentage);
+    if (!yr || Number.isNaN(val)) return;
+    if (!whoByYear[yr]) whoByYear[yr] = { sum: 0, n: 0 };
+    whoByYear[yr].sum += val;
+    whoByYear[yr].n += 1;
+  });
+  const who_glass_india = Object.entries(whoByYear)
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([year, v]) => ({
+      year,
+      resistance_pct: Number((v.sum / Math.max(1, v.n)).toFixed(1)),
+    }));
+
   return {
     last_updated: stats?.generated_at || new Date().toISOString(),
     total_ast_records: stats?.legacy_ast_records || filtered.length,
@@ -479,7 +495,7 @@ export async function supaFetchLiveAmrAnalytics(filters = {}) {
     antibiotic_resistance,
     country_resistance,
     card_gene_families,
-    who_glass_india: whoRes.rows || [],
+    who_glass_india,
     india_vs_international: [
       {
         cohort: 'India',
