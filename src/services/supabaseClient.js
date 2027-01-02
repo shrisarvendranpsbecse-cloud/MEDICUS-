@@ -523,6 +523,7 @@ export async function supaFetchLiveAntibiotics(filters = {}) {
         code: name.slice(0, 3).toUpperCase(),
         antibiotic_class: cls,
         total_records: 0,
+        mic_records: 0,
         susceptible: 0,
         intermediate: 0,
         resistant: 0,
@@ -532,6 +533,7 @@ export async function supaFetchLiveAntibiotics(filters = {}) {
       };
     }
     byAb[name].total_records += 1;
+    if (r.MIC_value && String(r.MIC_value).trim() !== '') byAb[name].mic_records += 1;
     if (r.susceptibility_result === 'Susceptible') byAb[name].susceptible += 1;
     else if (r.susceptibility_result === 'Intermediate') byAb[name].intermediate += 1;
     else if (r.susceptibility_result === 'Resistant') byAb[name].resistant += 1;
@@ -547,17 +549,23 @@ export async function supaFetchLiveAntibiotics(filters = {}) {
       const valid = Math.max(1, a.susceptible + a.intermediate + a.resistant);
       const organisms_tested = Object.entries(a.organismsMap)
         .sort((x, y) => y[1] - x[1])
-        .map(([microorganism, count]) => ({ microorganism, count }));
+        .map(([microorganism]) => microorganism);
       const { organismsMap, standardsSet, methodsSet, ...rest } = a;
+      const s_pct = Number(((a.susceptible / valid) * 100).toFixed(1));
+      const i_pct = Number(((a.intermediate / valid) * 100).toFixed(1));
+      const r_pct = Number(((a.resistant / valid) * 100).toFixed(1));
       return {
         ...rest,
         standards: Array.from(standardsSet),
         methods: Array.from(methodsSet),
         unique_isolates: a.total_records,
         organisms_tested,
-        susceptible_pct: Number(((a.susceptible / valid) * 100).toFixed(1)),
-        intermediate_pct: Number(((a.intermediate / valid) * 100).toFixed(1)),
-        resistant_pct: Number(((a.resistant / valid) * 100).toFixed(1)),
+        s_pct,
+        i_pct,
+        r_pct,
+        susceptible_pct: s_pct,
+        intermediate_pct: i_pct,
+        resistant_pct: r_pct,
       };
     });
   const classes = Array.from(allClasses).sort();
@@ -577,7 +585,29 @@ export async function supaFetchRealAstRecords(filters = {}) {
   if (filters.country && filters.country !== 'all') params.country = `eq.${filters.country}`;
   const { rows, total } = await supaSelect('ast_records', params, { count: true });
   const records_with_mic = rows.filter((r) => r.MIC_value && String(r.MIC_value).trim() !== '').length;
-  return { total: total ?? rows.length, records_with_mic, records: rows };
+  const dist = { Susceptible: 0, Intermediate: 0, Resistant: 0 };
+  const byYr = {};
+  rows.forEach((r) => {
+    if (dist[r.susceptibility_result] !== undefined) dist[r.susceptibility_result] += 1;
+    const yr = r.collection_year;
+    if (yr) {
+      if (!byYr[yr]) byYr[yr] = { year: yr, s: 0, i: 0, r: 0, total: 0 };
+      byYr[yr].total += 1;
+      if (r.susceptibility_result === 'Susceptible') byYr[yr].s += 1;
+      else if (r.susceptibility_result === 'Intermediate') byYr[yr].i += 1;
+      else if (r.susceptibility_result === 'Resistant') byYr[yr].r += 1;
+    }
+  });
+  const trends = Object.values(byYr)
+    .sort((a, b) => String(a.year).localeCompare(String(b.year)))
+    .map((y) => ({
+      year: y.year,
+      total: y.total,
+      s_pct: Number(((y.s / Math.max(1, y.total)) * 100).toFixed(1)),
+      i_pct: Number(((y.i / Math.max(1, y.total)) * 100).toFixed(1)),
+      r_pct: Number(((y.r / Math.max(1, y.total)) * 100).toFixed(1)),
+    }));
+  return { total: total ?? rows.length, records_with_mic, distribution: dist, trends, records: rows };
 }
 
 export async function supaFetchRealDatasetSummary() {
@@ -635,6 +665,19 @@ export async function supaGenerateLiveReport(filters = {}) {
     filters,
     total_observations: filtered.length,
     records_with_mic: withMic,
+    susceptibility_distribution: {
+      Susceptible: s,
+      Intermediate: i,
+      Resistant: r,
+    },
+    data_quality_limitations: [
+      'Phenotypic AST records are strictly separated from CARD genomic resistance genes and WHO GLASS aggregates.',
+      'Not all isolates include quantitative MIC values alongside categorical S/I/R interpretations.',
+    ],
+    methodological_limitations: [
+      'Surveillance datasets reflect reported laboratory testing cohorts and are not clinical prescribing guidance.',
+      'Testing standards (CLSI, EUCAST) may vary across laboratories and collection years.',
+    ],
     summary: {
       susceptible: s,
       intermediate: i,
