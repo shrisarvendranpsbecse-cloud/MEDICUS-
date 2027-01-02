@@ -596,7 +596,7 @@ export default function DataCenter() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge label={s.auth_status.replaceAll('_', ' ')} variant={STATUS_BADGE[s.auth_status] || 'neutral'} />
+                      <StatusBadge label={(s.auth_status || 'unknown').replaceAll('_', ' ')} variant={STATUS_BADGE[s.auth_status] || 'neutral'} />
                       {s.auth_env_vars && <p className="mt-1 font-mono-data text-[10px] text-slate-400">{s.auth_env_vars}</p>}
                     </td>
                     <td className="px-4 py-3 text-right font-mono-data font-bold text-[#0F2942]">

@@ -25,11 +25,12 @@ export async function supaRpc(fnName, body = {}) {
 export async function supaSelect(table, params = {}, { count = false, rangeStart, rangeEnd } = {}) {
   const headers = {};
   if (count) headers.Prefer = 'count=exact';
+  const queryParams = { ...params };
   if (rangeStart !== undefined && rangeEnd !== undefined) {
-    headers.Range = `${rangeStart}-${rangeEnd}`;
-    headers['Range-Unit'] = 'items';
+    queryParams.offset = rangeStart;
+    queryParams.limit = rangeEnd - rangeStart + 1;
   }
-  const res = await supaHttp.get(`/${table}`, { params, headers });
+  const res = await supaHttp.get(`/${table}`, { params: queryParams, headers });
   let total = null;
   const cr = res.headers['content-range'];
   if (cr && cr.includes('/')) {
@@ -45,7 +46,17 @@ export async function supaFetchDataCenterStats() {
 
 export async function supaFetchDataCenterSources() {
   const { rows } = await supaSelect('data_sources', { select: '*', order: 'provider_name.asc' });
-  return { sources: rows };
+  return {
+    sources: rows.map((s) => ({
+      ...s,
+      auth_status: s.auth_required
+        ? 'credentials_missing'
+        : s.connection_status === 'restricted_manual_only'
+          ? 'manual_portal_required'
+          : 'open_public_access',
+      imported_records: s.imported_records ?? 0,
+    })),
+  };
 }
 
 export async function supaFetchImportJobs(limit = 40) {
