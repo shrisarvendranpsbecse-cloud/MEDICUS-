@@ -1,4 +1,13 @@
 import axios from 'axios';
+import {
+  supaFetchDataCenterStats,
+  supaFetchDataCenterSources,
+  supaFetchImportJobs,
+  supaFetchExplorerFacets,
+  supaFetchExplorerMicroorganisms,
+  supaFetchExplorerOrganismDetail,
+  supaFetchExplorerAmrOntology,
+} from './supabaseClient';
 
 export const DC_API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || ''
@@ -61,14 +70,24 @@ export async function fetchMe() {
   return data;
 }
 
-// Data Center (Admin + stats)
+// Data Center (Admin + stats) with automatic Supabase fallback
 export async function fetchDataCenterStats() {
-  const { data } = await dcClient.get('/api/v1/datacenter/stats');
-  return data;
+  try {
+    const { data } = await dcClient.get('/api/v1/datacenter/stats');
+    if (data && Number(data.unique_microorganisms) > 0) return data;
+  } catch {
+    // Fallback to Supabase PostgreSQL when Render backend is offline or unseeded
+  }
+  return supaFetchDataCenterStats();
 }
 export async function fetchDataCenterSources() {
-  const { data } = await dcClient.get('/api/v1/datacenter/sources');
-  return data;
+  try {
+    const { data } = await dcClient.get('/api/v1/datacenter/sources');
+    if (data?.sources?.length > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchDataCenterSources();
 }
 export async function testSourceConnection(sourceId) {
   const { data } = await dcClient.post(`/api/v1/datacenter/sources/${encodeURIComponent(sourceId)}/test`);
@@ -109,8 +128,13 @@ export async function triggerLocalBackfill() {
   return data;
 }
 export async function fetchImportJobs(limit = 40) {
-  const { data } = await dcClient.get('/api/v1/datacenter/imports/jobs', { params: { limit } });
-  return data;
+  try {
+    const { data } = await dcClient.get('/api/v1/datacenter/imports/jobs', { params: { limit } });
+    if (data?.jobs?.length > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchImportJobs(limit);
 }
 export async function fetchImportJobRecords(jobId, status = 'all', limit = 100) {
   const { data } = await dcClient.get(`/api/v1/datacenter/imports/jobs/${encodeURIComponent(jobId)}/records`, {
@@ -146,26 +170,46 @@ export async function runDueSyncsNow() {
   return data;
 }
 
-// Researcher Explorer
+// Researcher Explorer with automatic Supabase fallback
 export async function fetchExplorerFacets() {
-  const { data } = await dcClient.get('/api/v1/explorer/facets');
-  return data;
+  try {
+    const { data } = await dcClient.get('/api/v1/explorer/facets');
+    if (data?.sources?.length > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchExplorerFacets();
 }
 export async function fetchExplorerMicroorganisms(params = {}) {
-  const { data } = await dcClient.get('/api/v1/explorer/microorganisms', {
-    params: cleanParams(params),
-  });
-  return data;
+  try {
+    const { data } = await dcClient.get('/api/v1/explorer/microorganisms', {
+      params: cleanParams(params),
+    });
+    if (data && Number(data.total) > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchExplorerMicroorganisms(params);
 }
 export async function fetchExplorerOrganismDetail(id) {
-  const { data } = await dcClient.get(`/api/v1/explorer/microorganisms/${encodeURIComponent(id)}`);
-  return data;
+  try {
+    const { data } = await dcClient.get(`/api/v1/explorer/microorganisms/${encodeURIComponent(id)}`);
+    if (data?.organism) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchExplorerOrganismDetail(id);
 }
 export async function fetchExplorerAmrOntology(q = '', limit = 60) {
-  const { data } = await dcClient.get('/api/v1/explorer/amr-ontology', {
-    params: cleanParams({ q, limit }),
-  });
-  return data;
+  try {
+    const { data } = await dcClient.get('/api/v1/explorer/amr-ontology', {
+      params: cleanParams({ q, limit }),
+    });
+    if (data && Number(data.total) > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchExplorerAmrOntology(q, limit);
 }
 export function getExplorerExportUrl(format, params = {}) {
   const qs = new URLSearchParams({ format, ...cleanParams(params) }).toString();

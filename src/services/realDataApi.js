@@ -1,4 +1,10 @@
 import axios from 'axios';
+import {
+  supaFetchLiveMicroorganisms,
+  supaFetchCardGenes,
+  supaFetchWhoGlass,
+  supaFetchCdcMic,
+} from './supabaseClient';
 
 export const REAL_API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || ''
@@ -39,10 +45,15 @@ export async function fetchRealDatasetSummary() {
 }
 
 export async function fetchLiveMicroorganisms(filters = {}) {
-  const { data } = await client.get('/api/v1/microorganisms', {
-    params: cleanParams(filters),
-  });
-  return data;
+  try {
+    const { data } = await client.get('/api/v1/microorganisms', {
+      params: cleanParams(filters),
+    });
+    if (data && Number(data.total_organisms) > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchLiveMicroorganisms(filters);
 }
 
 export async function fetchLiveMicroorganismProfile(idOrSlug) {
@@ -86,24 +97,39 @@ export async function fetchRealAstRecords(filters = {}) {
 }
 
 export async function fetchCardGenes(search = '', limit = 50) {
-  const { data } = await client.get('/api/v1/genomic/card', {
-    params: cleanParams({ search, limit }),
-  });
-  return data;
+  try {
+    const { data } = await client.get('/api/v1/genomic/card', {
+      params: cleanParams({ search, limit }),
+    });
+    if (data?.records?.length > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchCardGenes(search, limit);
 }
 
 export async function fetchWhoGlass(filters = {}) {
-  const { data } = await client.get('/api/v1/surveillance/who-glass', {
-    params: cleanParams(filters),
-  });
-  return data;
+  try {
+    const { data } = await client.get('/api/v1/surveillance/who-glass', {
+      params: cleanParams(filters),
+    });
+    if (data?.records?.length > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchWhoGlass(filters);
 }
 
 export async function fetchCdcMic(organismGroup = 'all') {
-  const { data } = await client.get('/api/v1/surveillance/cdc-mic', {
-    params: cleanParams({ organism_group: organismGroup, limit: 60 }),
-  });
-  return data;
+  try {
+    const { data } = await client.get('/api/v1/surveillance/cdc-mic', {
+      params: cleanParams({ organism_group: organismGroup, limit: 60 }),
+    });
+    if (data?.records?.length > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchCdcMic(organismGroup);
 }
 
 export async function fetchMlEvaluation() {
