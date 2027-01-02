@@ -6,6 +6,9 @@ import {
   supaFetchCdcMic,
   supaFetchLiveAmrAnalytics,
   supaFetchLiveAntibiotics,
+  supaFetchRealAstRecords,
+  supaFetchRealDatasetSummary,
+  supaGenerateLiveReport,
 } from './supabaseClient';
 
 export const REAL_API_BASE_URL = (
@@ -42,8 +45,13 @@ export async function refreshAllDatasets() {
 }
 
 export async function fetchRealDatasetSummary() {
-  const { data } = await client.get('/api/v1/datasets/summary');
-  return data;
+  try {
+    const { data } = await client.get('/api/v1/datasets/summary');
+    if (data?.filter_options?.microorganisms?.length > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchRealDatasetSummary();
 }
 
 export async function fetchLiveMicroorganisms(filters = {}) {
@@ -95,17 +103,27 @@ export async function fetchLiveAmrAnalytics(filters = {}) {
 }
 
 export async function generateLiveReport(filters = {}) {
-  const { data } = await client.get('/api/v1/reports/generate', {
-    params: cleanParams(filters),
-  });
-  return data;
+  try {
+    const { data } = await client.get('/api/v1/reports/generate', {
+      params: cleanParams(filters),
+    });
+    if (data && typeof data.total_observations === 'number') return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaGenerateLiveReport(filters);
 }
 
 export async function fetchRealAstRecords(filters = {}) {
-  const { data } = await client.get('/api/v1/ast/records', {
-    params: cleanParams(filters),
-  });
-  return data;
+  try {
+    const { data } = await client.get('/api/v1/ast/records', {
+      params: cleanParams(filters),
+    });
+    if (data?.records?.length > 0) return data;
+  } catch {
+    // Fallback to Supabase
+  }
+  return supaFetchRealAstRecords(filters);
 }
 
 export async function fetchCardGenes(search = '', limit = 50) {
